@@ -1,0 +1,12 @@
+Package: solanum-idle
+Architecture: all
+Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
+Depends: solanum-desktop, swayidle
+Recommends: solanum-lock
+Section: x11
+Priority: optional
+Homepage: https://github.com/solanumos/solanum-idle
+Description: What Solanum does while you're away
+ swayidle set up from one short file: the screen dims, locks, turns off and
+ the computer sleeps after times you choose, with a second set of times on
+ battery, and the screen locks before the computer sleeps.
