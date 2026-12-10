@@ -11,10 +11,10 @@ usage() {
 
 valid() {
   case "$1" in
-    dim) [[ $2 == auto || $2 =~ ^[0-9]+s?$ ]] ;;
+    dim | battery-dim) [[ $2 == auto || $2 =~ ^[0-9]+s?$ ]] ;;
     lock-delay) [[ $2 == before || $2 =~ ^[0-9]+s?$ ]] ;;
-    lock | sleep) [[ $2 =~ ^[0-9]+s?$ ]] ;;
-    lock-on-sleep) [[ $2 == yes || $2 == no ]] ;;
+    lock | sleep | battery-lock | battery-sleep) [[ $2 =~ ^[0-9]+s?$ ]] ;;
+    lock-on-sleep | battery) [[ $2 == yes || $2 == no ]] ;;
     *) return 1 ;;
   esac
 }
@@ -46,10 +46,10 @@ seconds() {
 }
 
 listeners() {
-  local set="$1" lock sleep dim=0 autodim=0 off locked
-  lock="$(seconds lock)"
-  sleep="$(seconds sleep)"
-  [[ ${setting[dim]} == auto ]] || dim="$(seconds dim)"
+  local set="$1" prefix="${2:-}" lock sleep dim=0 autodim=0 off locked
+  lock="$(seconds "${prefix}lock")"
+  sleep="$(seconds "${prefix}sleep")"
+  [[ ${setting[${prefix}dim]} == auto ]] || dim="$(seconds "${prefix}dim")"
   if ((lock > 0)); then
     locked=$lock
     off=$((lock + 30))
@@ -73,7 +73,12 @@ listeners() {
 command_line() {
   settings
   args=(swayidle -w)
-  listeners any
+  if [[ ${setting[battery]} == yes ]]; then
+    listeners charger
+    listeners battery battery-
+  else
+    listeners any
+  fi
   [[ ${setting[lock-on-sleep]} == no ]] || args+=(before-sleep solanum-lock)
   args+=(after-resume "solanum-idle on" lock solanum-lock)
 }
@@ -91,9 +96,24 @@ print() {
   echo
 }
 
+on_battery() {
+  local supply found=no
+  for supply in /sys/class/power_supply/*; do
+    case "$(cat "$supply/type" 2>/dev/null)/${supply##*/}" in
+      Mains/* | USB/* | */ADP* | */AC*)
+        found=yes
+        [[ $(cat "$supply/online" 2>/dev/null) != 1 ]] || return 1
+        ;;
+    esac
+  done
+  [[ $found == yes ]]
+}
+
 ours() {
   case "$1" in
     any) return 0 ;;
+    battery) on_battery ;;
+    charger) ! on_battery ;;
     *) usage ;;
   esac
 }
