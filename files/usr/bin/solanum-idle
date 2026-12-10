@@ -9,6 +9,10 @@ usage() {
   exit 1
 }
 
+defaults() {
+  setting=([dim]=auto [lock]=300 [lock-delay]=before [sleep]=1800 [lock-on-sleep]=yes [battery]=no [battery-dim]=60 [battery-lock]=180 [battery-sleep]=600)
+}
+
 number() {
   [[ $2 =~ ^0*([0-9]{1,5})(s?)$ ]] || return 1
   local value=$((10#${BASH_REMATCH[1]}))
@@ -74,7 +78,6 @@ listeners() {
 }
 
 command_line() {
-  settings
   args=(swayidle -w)
   if [[ ${setting[battery]} == yes ]]; then
     listeners charger
@@ -97,6 +100,18 @@ print() {
     fi
   done
   echo
+}
+
+start() {
+  exec "${args[@]}"
+}
+
+recover() {
+  echo "solanum-idle couldn't read its settings, so it uses its defaults" >&2
+  defaults
+  command_line
+  "$finish"
+  exit 0
 }
 
 on_battery() {
@@ -137,13 +152,15 @@ undim() {
 }
 
 case "${1:-}" in
-  "")
+  "" | print)
+    finish=start
+    [[ -z ${1:-} ]] || finish=print
+    defaults
+    trap recover EXIT
+    settings
     command_line
-    exec "${args[@]}"
-    ;;
-  print)
-    command_line
-    print
+    trap - EXIT
+    "$finish"
     ;;
   dim) dim "${2:-}" ;;
   undim) undim ;;
