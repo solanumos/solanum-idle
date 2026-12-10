@@ -136,20 +136,43 @@ ours() {
   esac
 }
 
+light() {
+  local device class now percent max
+  IFS=, read -r device class now percent max < <(brightnessctl -m "$@" 2>/dev/null) || return 1
+  [[ $now =~ ^[0-9]+$ && $max =~ ^[1-9][0-9]*$ ]] || return 1
+  echo "$device $now $max"
+}
+
 dim() {
+  local device now max target saved=""
   ours "$1" || return 0
   [[ ! -e $state/dimmed ]] || return 0
+  if read -r device now max < <(light -c backlight); then
+    target=$(((max + 5) / 10))
+    ((target > 0)) || target=1
+    if ((now > target)) && brightnessctl -q -d "$device" set "$target"; then
+      saved+="$device $now"$'\n'
+    fi
+  fi
+  if read -r device now max < <(light -d '*::kbd_backlight'); then
+    if ((now > 0)) && brightnessctl -q -d "$device" set 0; then
+      saved+="$device $now"$'\n'
+    fi
+  fi
+  [[ -n $saved ]] || return 0
   mkdir -p "$state"
-  brightnessctl -qs set 10% || true
-  brightnessctl -qsd '*::kbd_backlight' set 0 || true
-  touch "$state/dimmed"
+  printf '%s' "$saved" >"$state/dimmed"
 }
 
 undim() {
+  local saved device value
   [[ -e $state/dimmed ]] || return 0
+  saved="$(<"$state/dimmed")"
   rm -f "$state/dimmed"
-  brightnessctl -qr || true
-  brightnessctl -qrd '*::kbd_backlight' || true
+  while read -r device value; do
+    [[ $value =~ ^[0-9]+$ ]] || continue
+    brightnessctl -q -d "$device" set "$value" || true
+  done <<<"$saved"
 }
 
 case "${1:-}" in
