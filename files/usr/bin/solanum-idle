@@ -9,13 +9,29 @@ usage() {
   exit 1
 }
 
-valid() {
-  case "$1" in
-    dim | battery-dim) [[ $2 == auto || $2 =~ ^[0-9]+s?$ ]] ;;
-    lock-delay) [[ $2 == before || $2 =~ ^[0-9]+s?$ ]] ;;
-    lock | sleep | battery-lock | battery-sleep) [[ $2 =~ ^[0-9]+s?$ ]] ;;
-    lock-on-sleep | battery) [[ $2 == yes || $2 == no ]] ;;
+number() {
+  [[ $2 =~ ^0*([0-9]{1,5})(s?)$ ]] || return 1
+  local value=$((10#${BASH_REMATCH[1]}))
+  [[ -n ${BASH_REMATCH[2]} ]] || value=$((value * 60))
+  ((value <= 86400)) || return 1
+  setting[$1]=$value
+}
+
+take() {
+  case "$1=$2" in
+    dim=auto | battery-dim=auto | lock-delay=before | lock-on-sleep=yes | lock-on-sleep=no | battery=yes | battery=no) setting[$1]=$2 ;;
+    dim=* | battery-dim=* | lock-delay=* | lock=* | sleep=* | battery-lock=* | battery-sleep=*) number "$1" "$2" ;;
     *) return 1 ;;
+  esac
+}
+
+why() {
+  case "$1" in
+    dim | battery-dim) echo "$1 takes auto, or minutes up to a day, or seconds with an s" ;;
+    lock-delay) echo "$1 takes before, or minutes up to a day, or seconds with an s" ;;
+    lock | sleep | battery-lock | battery-sleep) echo "$1 takes minutes up to a day, or seconds with an s" ;;
+    lock-on-sleep | battery) echo "$1 takes yes or no" ;;
+    *) echo "solanum-idle doesn't know it" ;;
   esac
 }
 
@@ -27,35 +43,22 @@ settings() {
       key="${key//[[:space:]]/}"
       value="${value//[[:space:]]/}"
       [[ -n $key && $key != \#* ]] || continue
-      if valid "$key" "$value"; then
-        setting[$key]="$value"
-      else
-        echo "$file: $key=$value is left out: solanum-idle doesn't know it" >&2
-      fi
+      take "$key" "$value" || echo "$file: $key=$value is left out: $(why "$key")" >&2
     done <"$file"
   done
 }
 
-seconds() {
-  local value="${setting[$1]}"
-  if [[ $value == *s ]]; then
-    echo "${value%s}"
-  else
-    echo $((value * 60))
-  fi
-}
-
 listeners() {
   local set="$1" prefix="${2:-}" lock sleep dim=0 autodim=0 off locked
-  lock="$(seconds "${prefix}lock")"
-  sleep="$(seconds "${prefix}sleep")"
-  [[ ${setting[${prefix}dim]} == auto ]] || dim="$(seconds "${prefix}dim")"
+  lock="${setting[${prefix}lock]}"
+  sleep="${setting[${prefix}sleep]}"
+  [[ ${setting[${prefix}dim]} == auto ]] || dim="${setting[${prefix}dim]}"
   if ((lock > 0)); then
     locked=$lock
     off=$((lock + 30))
     if [[ ${setting[lock-delay]} != before ]]; then
       off=$lock
-      locked=$((lock + $(seconds lock-delay)))
+      locked=$((lock + ${setting[lock-delay]}))
     fi
     ((lock <= 60)) || autodim=$((lock - 30))
     ((dim == 0 || dim >= lock)) || autodim=$dim
