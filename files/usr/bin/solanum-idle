@@ -52,11 +52,9 @@ settings() {
   done
 }
 
-listeners() {
-  local set="$1" prefix="${2:-}" lock sleep dim=0 autodim=0 off locked
-  lock="${setting[${prefix}lock]}"
-  sleep="${setting[${prefix}sleep]}"
-  [[ ${setting[${prefix}dim]} == auto ]] || dim="${setting[${prefix}dim]}"
+plan() {
+  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0
+  [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
   if ((lock > 0)); then
     locked=$lock
     off=$((lock + 30))
@@ -71,20 +69,40 @@ listeners() {
     autodim=570
     ((dim == 0 || dim >= off)) || autodim=$dim
   fi
-  ((autodim == 0)) || args+=(timeout "$autodim" "solanum-idle dim $set" resume "solanum-idle undim")
-  ((lock == 0)) || args+=(timeout "$locked" "solanum-idle lock $set")
-  args+=(timeout "$off" "solanum-idle off $set" resume "solanum-idle on")
-  ((sleep == 0)) || args+=(timeout "$sleep" "solanum-idle sleep $set")
+  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}")
+}
+
+add() {
+  args+=(timeout "$2" "solanum-idle $1")
+  [[ -z $3 ]] || args+=(resume "$3")
+}
+
+listen() {
+  local step="$1" charger="$2" battery="$3" resume="$4"
+  if ((charger > 0 && battery > 0)); then
+    if ((battery < charger)); then
+      add "$step battery" "$battery" "$resume"
+    elif ((charger < battery)); then
+      add "$step charger" "$charger" "$resume"
+    fi
+    add "$step any" "$((charger > battery ? charger : battery))" "$resume"
+  else
+    ((charger == 0)) || add "$step charger" "$charger" "$resume"
+    ((battery == 0)) || add "$step battery" "$battery" "$resume"
+  fi
 }
 
 command_line() {
+  local charger battery
+  plan ""
+  charger=("${planned[@]}")
+  [[ ${setting[battery]} != yes ]] || plan battery-
+  battery=("${planned[@]}")
   args=(swayidle -w)
-  if [[ ${setting[battery]} == yes ]]; then
-    listeners charger
-    listeners battery battery-
-  else
-    listeners any
-  fi
+  listen dim "${charger[0]}" "${battery[0]}" "solanum-idle undim"
+  listen lock "${charger[1]}" "${battery[1]}" ""
+  listen off "${charger[2]}" "${battery[2]}" "solanum-idle on"
+  listen sleep "${charger[3]}" "${battery[3]}" ""
   [[ ${setting[lock-on-sleep]} == no ]] || args+=(before-sleep solanum-lock)
   args+=(after-resume "solanum-idle on" lock solanum-lock)
 }
