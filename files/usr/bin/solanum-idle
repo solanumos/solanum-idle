@@ -14,6 +14,7 @@ valid() {
     dim) [[ $2 == auto || $2 =~ ^[0-9]+s?$ ]] ;;
     lock-delay) [[ $2 == before || $2 =~ ^[0-9]+s?$ ]] ;;
     lock | sleep) [[ $2 =~ ^[0-9]+s?$ ]] ;;
+    lock-on-sleep) [[ $2 == yes || $2 == no ]] ;;
     *) return 1 ;;
   esac
 }
@@ -73,6 +74,8 @@ command_line() {
   settings
   args=(swayidle -w)
   listeners any
+  [[ ${setting[lock-on-sleep]} == no ]] || args+=(before-sleep solanum-lock)
+  args+=(after-resume "solanum-idle on" lock solanum-lock)
 }
 
 print() {
