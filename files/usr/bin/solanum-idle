@@ -69,7 +69,10 @@ plan() {
     autodim=570
     ((dim == 0 || dim >= off)) || autodim=$dim
   fi
-  ((saver < off && (locked == 0 || saver < locked))) || saver=0
+  if ((saver > 0 && (saver >= off || (locked > 0 && saver >= locked)))); then
+    echo "the screensaver is left out${1:+ on battery}: it would start with or after the lock or the screen going off" >&2
+    saver=0
+  fi
   planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}" "$saver")
 }
 
