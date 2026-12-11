@@ -10,7 +10,7 @@ usage() {
 }
 
 defaults() {
-  setting=([dim]=auto [lock]=300 [lock-delay]=before [sleep]=1800 [lock-on-sleep]=yes [battery]=no [battery-dim]=60 [battery-lock]=180 [battery-sleep]=600)
+  setting=([screensaver]=180 [dim]=auto [lock]=300 [lock-delay]=before [sleep]=1800 [lock-on-sleep]=yes [battery]=no [battery-dim]=60 [battery-lock]=180 [battery-sleep]=600)
 }
 
 number() {
@@ -24,7 +24,7 @@ number() {
 take() {
   case "$1=$2" in
     dim=auto | battery-dim=auto | lock-delay=before | lock-on-sleep=yes | lock-on-sleep=no | battery=yes | battery=no) setting[$1]=$2 ;;
-    dim=* | battery-dim=* | lock-delay=* | lock=* | sleep=* | battery-lock=* | battery-sleep=*) number "$1" "$2" ;;
+    screensaver=* | dim=* | battery-dim=* | lock-delay=* | lock=* | sleep=* | battery-lock=* | battery-sleep=*) number "$1" "$2" ;;
     *) return 1 ;;
   esac
 }
@@ -33,7 +33,7 @@ why() {
   case "$1" in
     dim | battery-dim) echo "$1 takes auto, or minutes up to a day, or seconds with an s" ;;
     lock-delay) echo "$1 takes before, or minutes up to a day, or seconds with an s" ;;
-    lock | sleep | battery-lock | battery-sleep) echo "$1 takes minutes up to a day, or seconds with an s" ;;
+    screensaver | lock | sleep | battery-lock | battery-sleep) echo "$1 takes minutes up to a day, or seconds with an s" ;;
     lock-on-sleep | battery) echo "$1 takes yes or no" ;;
     *) echo "solanum-idle doesn't know it" ;;
   esac
