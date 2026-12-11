@@ -53,7 +53,7 @@ settings() {
 }
 
 plan() {
-  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0
+  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0 saver="${setting[screensaver]}"
   [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
   if ((lock > 0)); then
     locked=$lock
@@ -69,7 +69,8 @@ plan() {
     autodim=570
     ((dim == 0 || dim >= off)) || autodim=$dim
   fi
-  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}")
+  ((saver < off && (locked == 0 || saver < locked))) || saver=0
+  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}" "$saver")
 }
 
 add() {
@@ -99,6 +100,7 @@ command_line() {
   [[ ${setting[battery]} != yes ]] || plan battery-
   battery=("${planned[@]}")
   args=(swayidle -w)
+  listen screensaver "${charger[4]}" "${battery[4]}" ""
   listen dim "${charger[0]}" "${battery[0]}" "solanum-idle undim"
   listen lock "${charger[1]}" "${battery[1]}" ""
   listen off "${charger[2]}" "${battery[2]}" "solanum-idle on"
