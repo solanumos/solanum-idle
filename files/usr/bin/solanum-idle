@@ -5,7 +5,7 @@ state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/solanum"
 declare -A setting
 
 usage() {
-  echo "usage: solanum-idle [print|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
+  echo "usage: solanum-idle [print|screensaver SET|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
   exit 1
 }
 
@@ -203,6 +203,11 @@ case "${1:-}" in
     command_line
     trap - EXIT
     "$finish"
+    ;;
+  screensaver)
+    if ours "${2:-}" && command -v solanum-screen-saver >/dev/null; then
+      exec solanum-screen-saver start --idle
+    fi
     ;;
   dim) dim "${2:-}" ;;
   undim) undim ;;
