@@ -1,2 +1,2 @@
 #!/bin/sh
-exec systemctl --user try-restart solanum-idle.service
+pkill -HUP -u "$(id -u)" -f '^bash [^ ]*/solanum-idle session$' || true

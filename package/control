@@ -1,7 +1,7 @@
 Package: solanum-idle
 Architecture: all
 Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
-Depends: solanum-desktop, swayidle
+Depends: solanum-desktop, swayidle, procps
 Recommends: solanum-lock, solanum-screen-saver
 Section: x11
 Priority: optional
