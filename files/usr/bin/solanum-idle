@@ -5,7 +5,7 @@ state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/solanum"
 declare -A setting
 
 usage() {
-  echo "usage: solanum-idle [print|screensaver SET|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
+  echo "usage: solanum-idle [print|session|screensaver SET|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
   exit 1
 }
 
@@ -129,6 +129,33 @@ start() {
   exec "${args[@]}"
 }
 
+session() {
+  local child="" status started quick=0 again
+  trap 'again=yes; [[ -z $child ]] || kill "$child" 2>/dev/null || true' HUP
+  while :; do
+    again=no
+    started=$SECONDS
+    "$0" &
+    child=$!
+    status=0
+    wait "$child" || status=$?
+    while kill -0 "$child" 2>/dev/null; do
+      status=0
+      wait "$child" || status=$?
+    done
+    child=""
+    [[ $again == no ]] || continue
+    ((status != 0)) && swaymsg -t get_version >/dev/null 2>&1 || exit "$status"
+    ((SECONDS - started < 10)) || quick=0
+    quick=$((quick + 1))
+    if ((quick == 5)); then
+      echo "swayidle keeps stopping as soon as it starts, so solanum-idle leaves it stopped" >&2
+      exit "$status"
+    fi
+    sleep 1
+  done
+}
+
 recover() {
   echo "solanum-idle couldn't read its settings, so it uses its defaults" >&2
   defaults
@@ -209,6 +236,7 @@ case "${1:-}" in
     trap - EXIT
     "$finish"
     ;;
+  session) session ;;
   screensaver)
     if ours "${2:-}" && command -v solanum-screen-saver >/dev/null; then
       exec solanum-screen-saver start --idle
