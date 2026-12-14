@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/solanum"
+declare -A setting
+
+usage() {
+  echo "usage: solanum-idle [print|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
+  exit 1
+}
+
+defaults() {
+  setting=([dim]=auto [lock]=300 [lock-delay]=before [sleep]=1800 [lock-on-sleep]=yes [battery]=no [battery-dim]=60 [battery-lock]=180 [battery-sleep]=600)
+}
+
+number() {
+  [[ $2 =~ ^0*([0-9]{1,5})(s?)$ ]] || return 1
+  local value=$((10#${BASH_REMATCH[1]}))
+  [[ -n ${BASH_REMATCH[2]} ]] || value=$((value * 60))
+  ((value <= 86400)) || return 1
+  setting[$1]=$value
+}
+
+take() {
+  case "$1=$2" in
+    dim=auto | battery-dim=auto | lock-delay=before | lock-on-sleep=yes | lock-on-sleep=no | battery=yes | battery=no) setting[$1]=$2 ;;
+    dim=* | battery-dim=* | lock-delay=* | lock=* | sleep=* | battery-lock=* | battery-sleep=*) number "$1" "$2" ;;
+    *) return 1 ;;
+  esac
+}
+
+why() {
+  case "$1" in
+    dim | battery-dim) echo "$1 takes auto, or minutes up to a day, or seconds with an s" ;;
+    lock-delay) echo "$1 takes before, or minutes up to a day, or seconds with an s" ;;
+    lock | sleep | battery-lock | battery-sleep) echo "$1 takes minutes up to a day, or seconds with an s" ;;
+    lock-on-sleep | battery) echo "$1 takes yes or no" ;;
+    *) echo "solanum-idle doesn't know it" ;;
+  esac
+}
+
+settings() {
+  local file key value
+  for file in /usr/share/solanum/idle/idle.conf /etc/solanum/idle/idle.conf "$HOME/.config/solanum/idle/idle.conf"; do
+    [[ -f $file ]] || continue
+    while IFS='=' read -r key value || [[ -n $key ]]; do
+      key="${key//[[:space:]]/}"
+      value="${value//[[:space:]]/}"
+      [[ -n $key && $key != \#* ]] || continue
+      take "$key" "$value" || echo "$file: $key=$value is left out: $(why "$key")" >&2
+    done <"$file"
+  done
+}
+
+plan() {
+  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0
+  [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
+  if ((lock > 0)); then
+    locked=$lock
+    off=$((lock + 30))
+    if [[ ${setting[lock-delay]} != before ]]; then
+      off=$lock
+      locked=$((lock + ${setting[lock-delay]}))
+    fi
+    ((lock <= 60)) || autodim=$((lock - 30))
+    ((dim == 0 || dim >= lock)) || autodim=$dim
+  else
+    off=600
+    autodim=570
+    ((dim == 0 || dim >= off)) || autodim=$dim
+  fi
+  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}")
+}
+
+add() {
+  args+=(timeout "$2" "solanum-idle $1")
+  [[ -z $3 ]] || args+=(resume "$3")
+}
+
+listen() {
+  local step="$1" charger="$2" battery="$3" resume="$4"
+  if ((charger > 0 && battery > 0)); then
+    if ((battery < charger)); then
+      add "$step battery" "$battery" "$resume"
+    elif ((charger < battery)); then
+      add "$step charger" "$charger" "$resume"
+    fi
+    add "$step any" "$((charger > battery ? charger : battery))" "$resume"
+  else
+    ((charger == 0)) || add "$step charger" "$charger" "$resume"
+    ((battery == 0)) || add "$step battery" "$battery" "$resume"
+  fi
+}
+
+command_line() {
+  local charger battery
+  plan ""
+  charger=("${planned[@]}")
+  [[ ${setting[battery]} != yes ]] || plan battery-
+  battery=("${planned[@]}")
+  args=(swayidle -w)
+  listen dim "${charger[0]}" "${battery[0]}" "solanum-idle undim"
+  listen lock "${charger[1]}" "${battery[1]}" ""
+  listen off "${charger[2]}" "${battery[2]}" "solanum-idle on"
+  listen sleep "${charger[3]}" "${battery[3]}" ""
+  [[ ${setting[lock-on-sleep]} == no ]] || args+=(before-sleep solanum-lock)
+  args+=(after-resume "solanum-idle on" lock solanum-lock)
+}
+
+print() {
+  local arg
+  printf '%s' "${args[0]}"
+  for arg in "${args[@]:1}"; do
+    if [[ $arg == *[[:space:]]* ]]; then
+      printf " '%s'" "$arg"
+    else
+      printf ' %s' "$arg"
+    fi
+  done
+  echo
+}
+
+start() {
+  exec "${args[@]}"
+}
+
+recover() {
+  echo "solanum-idle couldn't read its settings, so it uses its defaults" >&2
+  defaults
+  command_line
+  "$finish"
+  exit 0
+}
+
+on_battery() {
+  local supply found=no
+  for supply in /sys/class/power_supply/*; do
+    case "$(cat "$supply/type" 2>/dev/null)/${supply##*/}" in
+      Mains/* | USB/* | */ADP* | */AC*)
+        found=yes
+        [[ $(cat "$supply/online" 2>/dev/null) != 1 ]] || return 1
+        ;;
+    esac
+  done
+  [[ $found == yes ]]
+}
+
+ours() {
+  case "$1" in
+    any) return 0 ;;
+    battery) on_battery ;;
+    charger) ! on_battery ;;
+    *) usage ;;
+  esac
+}
+
+light() {
+  local device class now percent max
+  IFS=, read -r device class now percent max < <(brightnessctl -m "$@" 2>/dev/null) || return 1
+  [[ $now =~ ^[0-9]+$ && $max =~ ^[1-9][0-9]*$ ]] || return 1
+  echo "$device $now $max"
+}
+
+dim() {
+  local device now max target saved=""
+  ours "$1" || return 0
+  [[ ! -e $state/dimmed ]] || return 0
+  if read -r device now max < <(light -c backlight); then
+    target=$(((max + 5) / 10))
+    ((target > 0)) || target=1
+    if ((now > target)) && brightnessctl -q -d "$device" set "$target"; then
+      saved+="$device $now"$'\n'
+    fi
+  fi
+  if read -r device now max < <(light -d '*::kbd_backlight'); then
+    if ((now > 0)) && brightnessctl -q -d "$device" set 0; then
+      saved+="$device $now"$'\n'
+    fi
+  fi
+  [[ -n $saved ]] || return 0
+  mkdir -p "$state"
+  printf '%s' "$saved" >"$state/dimmed"
+}
+
+undim() {
+  local saved device value
+  [[ -e $state/dimmed ]] || return 0
+  saved="$(<"$state/dimmed")"
+  rm -f "$state/dimmed"
+  while read -r device value; do
+    [[ $value =~ ^[0-9]+$ ]] || continue
+    brightnessctl -q -d "$device" set "$value" || true
+  done <<<"$saved"
+}
+
+case "${1:-}" in
+  "" | print)
+    finish=start
+    [[ -z ${1:-} ]] || finish=print
+    defaults
+    trap recover EXIT
+    settings
+    command_line
+    trap - EXIT
+    "$finish"
+    ;;
+  dim) dim "${2:-}" ;;
+  undim) undim ;;
+  lock) ! ours "${2:-}" || exec solanum-lock ;;
+  off) ! ours "${2:-}" || exec swaymsg -q "output * power off" ;;
+  on) exec swaymsg -q "output * power on" ;;
+  sleep) ! ours "${2:-}" || exec systemctl suspend ;;
+  *) usage ;;
+esac

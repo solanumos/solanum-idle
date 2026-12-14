@@ -1,0 +1,11 @@
+[Unit]
+Description=Dim, lock, screen off and sleep while you're away, from swayidle
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/solanum-idle
+Restart=on-failure
+
+[Install]
+WantedBy=solanum-session.target
