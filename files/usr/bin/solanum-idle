@@ -5,12 +5,12 @@ state="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/solanum"
 declare -A setting
 
 usage() {
-  echo "usage: solanum-idle [print|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
+  echo "usage: solanum-idle [print|screensaver SET|dim SET|undim|lock SET|off SET|on|sleep SET]" >&2
   exit 1
 }
 
 defaults() {
-  setting=([dim]=auto [lock]=300 [lock-delay]=before [sleep]=1800 [lock-on-sleep]=yes [battery]=no [battery-dim]=60 [battery-lock]=180 [battery-sleep]=600)
+  setting=([screensaver]=180 [dim]=auto [lock]=300 [lock-delay]=before [sleep]=1800 [lock-on-sleep]=yes [battery]=no [battery-dim]=60 [battery-lock]=180 [battery-sleep]=600)
 }
 
 number() {
@@ -24,7 +24,7 @@ number() {
 take() {
   case "$1=$2" in
     dim=auto | battery-dim=auto | lock-delay=before | lock-on-sleep=yes | lock-on-sleep=no | battery=yes | battery=no) setting[$1]=$2 ;;
-    dim=* | battery-dim=* | lock-delay=* | lock=* | sleep=* | battery-lock=* | battery-sleep=*) number "$1" "$2" ;;
+    screensaver=* | dim=* | battery-dim=* | lock-delay=* | lock=* | sleep=* | battery-lock=* | battery-sleep=*) number "$1" "$2" ;;
     *) return 1 ;;
   esac
 }
@@ -33,7 +33,7 @@ why() {
   case "$1" in
     dim | battery-dim) echo "$1 takes auto, or minutes up to a day, or seconds with an s" ;;
     lock-delay) echo "$1 takes before, or minutes up to a day, or seconds with an s" ;;
-    lock | sleep | battery-lock | battery-sleep) echo "$1 takes minutes up to a day, or seconds with an s" ;;
+    screensaver | lock | sleep | battery-lock | battery-sleep) echo "$1 takes minutes up to a day, or seconds with an s" ;;
     lock-on-sleep | battery) echo "$1 takes yes or no" ;;
     *) echo "solanum-idle doesn't know it" ;;
   esac
@@ -53,7 +53,7 @@ settings() {
 }
 
 plan() {
-  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0
+  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0 saver="${setting[screensaver]}"
   [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
   if ((lock > 0)); then
     locked=$lock
@@ -69,7 +69,11 @@ plan() {
     autodim=570
     ((dim == 0 || dim >= off)) || autodim=$dim
   fi
-  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}")
+  if ((saver > 0 && (saver >= off || (locked > 0 && saver >= locked)))); then
+    echo "the screensaver is left out${1:+ on battery}: it would start with or after the lock or the screen going off" >&2
+    saver=0
+  fi
+  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}" "$saver")
 }
 
 add() {
@@ -99,6 +103,7 @@ command_line() {
   [[ ${setting[battery]} != yes ]] || plan battery-
   battery=("${planned[@]}")
   args=(swayidle -w)
+  listen screensaver "${charger[4]}" "${battery[4]}" ""
   listen dim "${charger[0]}" "${battery[0]}" "solanum-idle undim"
   listen lock "${charger[1]}" "${battery[1]}" ""
   listen off "${charger[2]}" "${battery[2]}" "solanum-idle on"
@@ -203,6 +208,11 @@ case "${1:-}" in
     command_line
     trap - EXIT
     "$finish"
+    ;;
+  screensaver)
+    if ours "${2:-}" && command -v solanum-screen-saver >/dev/null; then
+      exec solanum-screen-saver start --idle
+    fi
     ;;
   dim) dim "${2:-}" ;;
   undim) undim ;;
