@@ -193,25 +193,41 @@ light() {
   echo "$device $now $max"
 }
 
+fade() {
+  local device="$1" now="$2" target="$3" step steps=8
+  for ((step = 1; step <= steps; step++)); do
+    [[ -e $state/dimmed ]] || return 0
+    brightnessctl -q -d "$device" set $((now - (now - target) * step / steps)) || return 0
+    if [[ ! -e $state/dimmed ]]; then
+      brightnessctl -q -d "$device" set "$now" || true
+      return 0
+    fi
+    sleep 0.05
+  done
+}
+
 dim() {
-  local device now max target saved=""
+  local screen="" now max target device level saved=""
   ours "$1" || return 0
   [[ ! -e $state/dimmed ]] || return 0
-  if read -r device now max < <(light -c backlight); then
+  if read -r screen now max < <(light -c backlight); then
     target=$(((max + 5) / 10))
     ((target > 0)) || target=1
-    if ((now > target)) && brightnessctl -q -d "$device" set "$target"; then
-      saved+="$device $now"$'\n'
+    if ((now > target)); then
+      saved+="$screen $now"$'\n'
+    else
+      screen=""
     fi
   fi
-  if read -r device now max < <(light -d '*::kbd_backlight'); then
-    if ((now > 0)) && brightnessctl -q -d "$device" set 0; then
-      saved+="$device $now"$'\n'
+  if read -r device level max < <(light -d '*::kbd_backlight'); then
+    if ((level > 0)) && brightnessctl -q -d "$device" set 0; then
+      saved+="$device $level"$'\n'
     fi
   fi
   [[ -n $saved ]] || return 0
   mkdir -p "$state"
   printf '%s' "$saved" >"$state/dimmed"
+  [[ -z $screen ]] || fade "$screen" "$now" "$target" </dev/null >/dev/null 2>&1 &
 }
 
 undim() {
