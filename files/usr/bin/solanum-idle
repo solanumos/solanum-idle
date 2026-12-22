@@ -135,6 +135,7 @@ session() {
   while :; do
     again=no
     started=$SECONDS
+    undim
     "$0" &
     child=$!
     status=0
