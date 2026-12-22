@@ -218,6 +218,8 @@ dim() {
     else
       screen=""
     fi
+  elif command -v solanum-screen-saver >/dev/null && solanum-screen-saver dim; then
+    saved+="veil"$'\n'
   fi
   if read -r device level max < <(light -d '*::kbd_backlight'); then
     if ((level > 0)) && brightnessctl -q -d "$device" set 0; then
@@ -236,6 +238,7 @@ undim() {
   saved="$(<"$state/dimmed")"
   rm -f "$state/dimmed"
   while read -r device value; do
+    [[ $device != veil ]] || solanum-screen-saver stop || true
     [[ $value =~ ^[0-9]+$ ]] || continue
     brightnessctl -q -d "$device" set "$value" || true
   done <<<"$saved"
