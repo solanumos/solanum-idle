@@ -53,17 +53,19 @@ settings() {
 }
 
 plan() {
-  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0 saver="${setting[screensaver]}"
+  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0 first least saver="${setting[screensaver]}"
   [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
   if ((lock > 0)); then
     locked=$lock
     off=$((lock + 30))
     if [[ ${setting[lock-delay]} != before ]]; then
-      off=$lock
-      locked=$((lock + ${setting[lock-delay]}))
+      off=$((lock - ${setting[lock-delay]}))
+      least=$((lock < 120 ? (lock + 1) / 2 : 60))
+      ((off >= least)) || off=$least
     fi
-    ((lock <= 60)) || autodim=$((lock - 30))
-    ((dim == 0 || dim >= lock)) || autodim=$dim
+    first=$((off < lock ? off : lock))
+    ((first <= 60)) || autodim=$((first - 30))
+    ((dim == 0 || dim >= first)) || autodim=$dim
   else
     off=600
     autodim=570
