@@ -187,6 +187,25 @@ ours() {
   esac
 }
 
+again() {
+  local status dark=no
+  while :; do
+    status=0
+    swayidle -w timeout 1 true resume 'kill $PPID' timeout 300 'kill -USR2 $PPID' || status=$?
+    ((status == 140)) || break
+    ours "$2" || continue
+    [[ $1 != lock ]] || exec solanum-lock
+    swaymsg -q "output * power off" || break
+    dark=yes
+    rest
+  done
+  [[ $dark == no ]] || swaymsg -q "output * power on" || true
+}
+
+rest() {
+  systemctl --no-ask-password suspend || true
+}
+
 light() {
   local device class now percent max
   IFS=, read -r device class now percent max < <(brightnessctl -m "$@" 2>/dev/null) || return 1
@@ -274,9 +293,15 @@ case "${1:-}" in
     ;;
   dim) dim "${2:-}" ;;
   undim) undim ;;
-  lock) ! ours "${2:-}" || exec solanum-lock ;;
+  lock)
+    ! ours "${2:-}" || exec solanum-lock
+    again lock "$2" </dev/null >/dev/null 2>&1 &
+    ;;
   off) ! ours "${2:-}" || exec swaymsg -q "output * power off" ;;
   on) exec swaymsg -q "output * power on" ;;
-  sleep) ! ours "${2:-}" || exec systemctl suspend ;;
+  sleep)
+    ! ours "${2:-}" || rest
+    again sleep "$2" </dev/null >/dev/null 2>&1 &
+    ;;
   *) usage ;;
 esac
