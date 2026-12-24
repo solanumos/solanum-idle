@@ -109,7 +109,7 @@ command_line() {
   listen dim "${charger[0]}" "${battery[0]}" "solanum-idle undim"
   listen lock "${charger[1]}" "${battery[1]}" ""
   listen off "${charger[2]}" "${battery[2]}" "solanum-idle on"
-  listen sleep "${charger[3]}" "${battery[3]}" ""
+  listen sleep "${charger[3]}" "${battery[3]}" "solanum-idle on"
   [[ ${setting[lock-on-sleep]} == no ]] || args+=(before-sleep solanum-lock)
   args+=(after-resume "solanum-idle on" lock solanum-lock)
 }
