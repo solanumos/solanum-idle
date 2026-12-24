@@ -135,6 +135,7 @@ session() {
   while :; do
     again=no
     started=$SECONDS
+    undim
     "$0" &
     child=$!
     status=0
@@ -193,36 +194,65 @@ light() {
   echo "$device $now $max"
 }
 
+alone() {
+  mkdir -p "$state"
+  exec 8>"$state/dim.lock"
+  flock 8
+}
+
+fade() {
+  local device="$1" now="$2" target="$3" step steps=8
+  for ((step = 1; step <= steps; step++)); do
+    alone
+    [[ -e $state/dimmed ]] || return 0
+    brightnessctl -q -d "$device" set $((now - (now - target) * step / steps)) || return 0
+    exec 8>&-
+    sleep 0.05
+  done
+}
+
 dim() {
-  local device now max target saved=""
+  local screen="" now max target device level saved=""
   ours "$1" || return 0
+  alone
   [[ ! -e $state/dimmed ]] || return 0
-  if read -r device now max < <(light -c backlight); then
+  if read -r screen now max < <(light -c backlight); then
     target=$(((max + 5) / 10))
     ((target > 0)) || target=1
-    if ((now > target)) && brightnessctl -q -d "$device" set "$target"; then
-      saved+="$device $now"$'\n'
+    if ((now > target)); then
+      saved+="$screen $now"$'\n'
+    else
+      screen=""
     fi
+  elif command -v solanum-screen-saver >/dev/null && solanum-screen-saver dim 8>&-; then
+    saved+="veil"$'\n'
   fi
-  if read -r device now max < <(light -d '*::kbd_backlight'); then
-    if ((now > 0)) && brightnessctl -q -d "$device" set 0; then
-      saved+="$device $now"$'\n'
+  if read -r device level max < <(light -d '*::kbd_backlight'); then
+    if ((level > 0)) && brightnessctl -q -d "$device" set 0; then
+      saved+="$device $level"$'\n'
     fi
   fi
   [[ -n $saved ]] || return 0
-  mkdir -p "$state"
   printf '%s' "$saved" >"$state/dimmed"
+  exec 8>&-
+  [[ -z $screen ]] || fade "$screen" "$now" "$target" </dev/null >/dev/null 2>&1 &
 }
 
 undim() {
   local saved device value
-  [[ -e $state/dimmed ]] || return 0
+  alone
+  [[ -e $state/dimmed ]] || {
+    exec 8>&-
+    return 0
+  }
   saved="$(<"$state/dimmed")"
   rm -f "$state/dimmed"
   while read -r device value; do
+    [[ $device != veil ]] || solanum-screen-saver stop 8>&- || true
     [[ $value =~ ^[0-9]+$ ]] || continue
     brightnessctl -q -d "$device" set "$value" || true
   done <<<"$saved"
+  exec 8>&-
 }
 
 case "${1:-}" in
