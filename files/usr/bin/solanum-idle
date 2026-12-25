@@ -48,6 +48,7 @@ settings() {
       continue
     fi
     while IFS='=' read -r key value || [[ -n $key ]]; do
+      key="${key#$'\xef\xbb\xbf'}"
       key="${key//[[:space:]]/}"
       value="${value//[[:space:]]/}"
       [[ -n $key && $key != \#* ]] || continue
@@ -64,7 +65,7 @@ plan() {
     off=$((lock + 30))
     if [[ ${setting[lock-delay]} != before ]]; then
       off=$((lock - ${setting[lock-delay]}))
-      least=$((lock < 120 ? (lock + 1) / 2 : 60))
+      least=$(((lock + 1) / 2))
       ((off >= least)) || off=$least
     fi
   fi
