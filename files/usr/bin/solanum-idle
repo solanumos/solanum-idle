@@ -43,7 +43,12 @@ settings() {
   local file key value
   for file in /usr/share/solanum/idle/idle.conf /etc/solanum/idle/idle.conf "$HOME/.config/solanum/idle/idle.conf"; do
     [[ -f $file ]] || continue
+    if (($(stat -Lc %s "$file") > 65536)); then
+      echo "$file is left out: it's too large for settings" >&2
+      continue
+    fi
     while IFS='=' read -r key value || [[ -n $key ]]; do
+      key="${key#$'\xef\xbb\xbf'}"
       key="${key//[[:space:]]/}"
       value="${value//[[:space:]]/}"
       [[ -n $key && $key != \#* ]] || continue
@@ -53,27 +58,26 @@ settings() {
 }
 
 plan() {
-  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0 saver="${setting[screensaver]}"
+  local lock="${setting[${1}lock]}" sleep="${setting[${1}sleep]}" dim=0 autodim=0 off=600 locked=0 first least saver="${setting[screensaver]}"
   [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
   if ((lock > 0)); then
     locked=$lock
     off=$((lock + 30))
     if [[ ${setting[lock-delay]} != before ]]; then
-      off=$lock
-      locked=$((lock + ${setting[lock-delay]}))
+      off=$((lock - ${setting[lock-delay]}))
+      least=$(((lock + 1) / 2))
+      ((off >= least)) || off=$least
     fi
-    ((lock <= 60)) || autodim=$((lock - 30))
-    ((dim == 0 || dim >= lock)) || autodim=$dim
-  else
-    off=600
-    autodim=570
-    ((dim == 0 || dim >= off)) || autodim=$dim
   fi
+  first=$((locked > 0 && locked < off ? locked : off))
+  ((sleep == 0 || sleep >= first)) || first=$sleep
+  ((first <= 60)) || autodim=$((first - 30))
+  ((dim == 0 || dim >= first)) || autodim=$dim
   if ((saver > 0 && (saver >= off || (locked > 0 && saver >= locked)))); then
     echo "the screensaver is left out${1:+ on battery}: it would start with or after the lock or the screen going off" >&2
     saver=0
   fi
-  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}" "$saver")
+  planned=("$autodim" "$locked" "$off" "$sleep" "$saver")
 }
 
 add() {
@@ -107,7 +111,7 @@ command_line() {
   listen dim "${charger[0]}" "${battery[0]}" "solanum-idle undim"
   listen lock "${charger[1]}" "${battery[1]}" ""
   listen off "${charger[2]}" "${battery[2]}" "solanum-idle on"
-  listen sleep "${charger[3]}" "${battery[3]}" ""
+  listen sleep "${charger[3]}" "${battery[3]}" "solanum-idle on"
   [[ ${setting[lock-on-sleep]} == no ]] || args+=(before-sleep solanum-lock)
   args+=(after-resume "solanum-idle on" lock solanum-lock)
 }
@@ -185,6 +189,25 @@ ours() {
     charger) ! on_battery ;;
     *) usage ;;
   esac
+}
+
+again() {
+  local status dark=no
+  while :; do
+    status=0
+    swayidle -w timeout 1 true resume 'kill $PPID' timeout 300 'kill -USR2 $PPID' || status=$?
+    ((status == 140)) || break
+    ours "$2" || continue
+    [[ $1 != lock ]] || exec solanum-lock
+    swaymsg -q "output * power off" || break
+    dark=yes
+    rest
+  done
+  [[ $dark == no ]] || swaymsg -q "output * power on" || true
+}
+
+rest() {
+  [[ -e /run/systemd/shutdown/scheduled ]] || systemctl --no-ask-password suspend || true
 }
 
 light() {
@@ -274,9 +297,15 @@ case "${1:-}" in
     ;;
   dim) dim "${2:-}" ;;
   undim) undim ;;
-  lock) ! ours "${2:-}" || exec solanum-lock ;;
+  lock)
+    ! ours "${2:-}" || exec solanum-lock
+    again lock "$2" </dev/null >/dev/null 2>&1 &
+    ;;
   off) ! ours "${2:-}" || exec swaymsg -q "output * power off" ;;
   on) exec swaymsg -q "output * power on" ;;
-  sleep) ! ours "${2:-}" || exec systemctl suspend ;;
+  sleep)
+    ! ours "${2:-}" || rest
+    again sleep "$2" </dev/null >/dev/null 2>&1 &
+    ;;
   *) usage ;;
 esac
