@@ -206,7 +206,7 @@ again() {
 }
 
 rest() {
-  systemctl --no-ask-password suspend || true
+  [[ -e /run/systemd/shutdown/scheduled ]] || systemctl --no-ask-password suspend || true
 }
 
 light() {
