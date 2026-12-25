@@ -43,6 +43,10 @@ settings() {
   local file key value
   for file in /usr/share/solanum/idle/idle.conf /etc/solanum/idle/idle.conf "$HOME/.config/solanum/idle/idle.conf"; do
     [[ -f $file ]] || continue
+    if (($(stat -Lc %s "$file") > 65536)); then
+      echo "$file is left out: it's too large for settings" >&2
+      continue
+    fi
     while IFS='=' read -r key value || [[ -n $key ]]; do
       key="${key//[[:space:]]/}"
       value="${value//[[:space:]]/}"
