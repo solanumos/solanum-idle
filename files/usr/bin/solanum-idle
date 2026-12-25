@@ -64,7 +64,7 @@ plan() {
     off=$((lock + 30))
     if [[ ${setting[lock-delay]} != before ]]; then
       off=$((lock - ${setting[lock-delay]}))
-      least=$((lock < 120 ? (lock + 1) / 2 : 60))
+      least=$(((lock + 1) / 2))
       ((off >= least)) || off=$least
     fi
   fi
