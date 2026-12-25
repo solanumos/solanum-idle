@@ -48,6 +48,7 @@ settings() {
       continue
     fi
     while IFS='=' read -r key value || [[ -n $key ]]; do
+      key="${key#$'\xef\xbb\xbf'}"
       key="${key//[[:space:]]/}"
       value="${value//[[:space:]]/}"
       [[ -n $key && $key != \#* ]] || continue
