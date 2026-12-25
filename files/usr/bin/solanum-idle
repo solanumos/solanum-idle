@@ -53,7 +53,7 @@ settings() {
 }
 
 plan() {
-  local lock="${setting[${1}lock]}" dim=0 autodim=0 off locked=0 first least saver="${setting[screensaver]}"
+  local lock="${setting[${1}lock]}" sleep="${setting[${1}sleep]}" dim=0 autodim=0 off=600 locked=0 first least saver="${setting[screensaver]}"
   [[ ${setting[${1}dim]} == auto ]] || dim="${setting[${1}dim]}"
   if ((lock > 0)); then
     locked=$lock
@@ -63,19 +63,16 @@ plan() {
       least=$((lock < 120 ? (lock + 1) / 2 : 60))
       ((off >= least)) || off=$least
     fi
-    first=$((off < lock ? off : lock))
-    ((first <= 60)) || autodim=$((first - 30))
-    ((dim == 0 || dim >= first)) || autodim=$dim
-  else
-    off=600
-    autodim=570
-    ((dim == 0 || dim >= off)) || autodim=$dim
   fi
+  first=$((locked > 0 && locked < off ? locked : off))
+  ((sleep == 0 || sleep >= first)) || first=$sleep
+  ((first <= 60)) || autodim=$((first - 30))
+  ((dim == 0 || dim >= first)) || autodim=$dim
   if ((saver > 0 && (saver >= off || (locked > 0 && saver >= locked)))); then
     echo "the screensaver is left out${1:+ on battery}: it would start with or after the lock or the screen going off" >&2
     saver=0
   fi
-  planned=("$autodim" "$locked" "$off" "${setting[${1}sleep]}" "$saver")
+  planned=("$autodim" "$locked" "$off" "$sleep" "$saver")
 }
 
 add() {
